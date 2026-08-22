@@ -1,0 +1,308 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../models/book.dart';
+import '../providers/notes_provider.dart';
+import '../providers/session_provider.dart';
+import '../services/sync_service.dart';
+import '../widgets/add_note_sheet.dart';
+import '../widgets/book_tile.dart';
+
+/// Main screen: lists all books, exposes search, settings and sync.
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  @override
+  Widget build(BuildContext context) {
+    final notes = context.watch<NotesProvider>();
+    final session = context.watch<SessionProvider>();
+    final scheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Dnote'),
+        actions: [
+          IconButton(
+            tooltip: 'Search',
+            icon: const Icon(Icons.search),
+            onPressed: () => context.go('/search'),
+          ),
+          if (notes.syncing)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Center(
+                child: SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2.5),
+                ),
+              ),
+            )
+          else
+            IconButton(
+              tooltip: 'Sync',
+              icon: const Icon(Icons.sync),
+              onPressed: () => _sync(),
+            ),
+          IconButton(
+            tooltip: 'Settings',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: () => context.go('/settings'),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (!session.isAuthenticated)
+            Material(
+              color: scheme.secondaryContainer,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Sign in to sync your notes with a Dnote server. '
+                        'You can keep using Dnote locally without an account.',
+                        style: TextStyle(color: scheme.onSecondaryContainer),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => context.go('/login'),
+                      child: const Text('Sign in'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (notes.syncing) const LinearProgressIndicator(minHeight: 2),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => _sync(),
+              child: notes.books.isEmpty
+                  ? _EmptyState(onAdd: _addNote, syncing: notes.syncing)
+                  : ListView.separated(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      itemCount: notes.books.length,
+                      separatorBuilder: (_, _) =>
+                          const Divider(height: 1, indent: 72),
+                      itemBuilder: (context, index) {
+                        final book = notes.books[index];
+                        return BookTile(
+                          book: book,
+                          onTap: () => context.go('/book/${book.uuid}'),
+                          onLongPress: () => _showBookMenu(book),
+                        );
+                      },
+                    ),
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _addNote,
+        icon: const Icon(Icons.add),
+        label: const Text('New note'),
+      ),
+    );
+  }
+
+  Future<void> _sync() async {
+    final notes = context.read<NotesProvider>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await notes.sync(
+        confirmUpload: (books, count) => _confirmEmptyServer(books, count),
+      );
+      messenger.showSnackBar(
+        SnackBar(content: Text(notes.lastSyncMessage ?? 'Synced')),
+      );
+    } on NotLoggedInException {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Sign in to sync your notes')),
+      );
+      context.go('/login');
+    } on SyncCancelledException {
+      // User declined to upload local data to an empty server.
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text('Sync failed: ${e.toString()}')),
+      );
+    }
+  }
+
+  Future<bool> _confirmEmptyServer(int books, int notes) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Upload local notes?'),
+        content: Text(
+          'The server is empty but you have $books book(s) and $notes '
+          'note(s) locally. Upload them to the server?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Upload'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
+  Future<void> _addNote() async {
+    final notes = context.read<NotesProvider>();
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => AddNoteSheet(
+        books: notes.books,
+        onSubmit: (book, body) => notes.addNote(book, body),
+      ),
+    );
+  }
+
+  Future<void> _showBookMenu(Book book) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text('${book.label}  (${book.noteCount ?? 0} notes)'),
+              dense: true,
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Rename book'),
+              onTap: () => Navigator.pop(ctx, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline),
+              title: const Text('Delete book'),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action == 'rename') {
+      await _renameBook(book);
+    } else if (action == 'delete') {
+      await _deleteBook(book);
+    }
+  }
+
+  Future<void> _renameBook(Book book) async {
+    final notes = context.read<NotesProvider>();
+    final controller = TextEditingController(text: book.label);
+    final newName = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename book'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Book name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (newName == null || newName.isEmpty || newName == book.label) return;
+    await notes.renameBook(book.uuid, newName);
+  }
+
+  Future<void> _deleteBook(Book book) async {
+    final notes = context.read<NotesProvider>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${book.label}"?'),
+        content: const Text(
+            'This will delete the book and all of its notes. The change is '
+            'synced to the server on the next sync.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await notes.deleteBook(book.label);
+    }
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  final VoidCallback onAdd;
+  final bool syncing;
+
+  const _EmptyState({required this.onAdd, required this.syncing});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return LayoutBuilder(
+      builder: (context, constraints) => ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          SizedBox(height: constraints.maxHeight * 0.25),
+          Icon(Icons.menu_book_outlined, size: 64, color: scheme.outline),
+          const SizedBox(height: 16),
+          Center(
+            child: Text(
+              'No books yet',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: Text(
+              syncing
+                  ? 'Syncing…'
+                  : 'Tap "New note" to create your first note.',
+              style: TextStyle(color: scheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
