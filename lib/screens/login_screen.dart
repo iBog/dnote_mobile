@@ -56,14 +56,13 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
 
-    TextInput.finishAutofillContext();
-
     final session = context.read<SessionProvider>();
     try {
       if (endpoint.isNotEmpty && endpoint != DioApi.instance.baseUrl) {
         await session.saveApiEndpoint(endpoint);
       }
       await session.signIn(email, password);
+      TextInput.finishAutofillContext();
       if (mounted) context.go('/home');
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
