@@ -139,7 +139,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               controller: _endpointController,
               decoration: const InputDecoration(
                 labelText: 'API endpoint',
-                helperText: 'Dnote server base URL, e.g. https://api.getdnote.com',
+                helperText: 'Dnote server URL, e.g. http://192.168.2.81:3001',
               ),
             ),
             subtitle: const Text('Applied to the next sync / sign in'),

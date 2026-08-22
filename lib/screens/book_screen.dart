@@ -37,7 +37,7 @@ class _BookScreenState extends State<BookScreen> {
           IconButton(
             tooltip: 'Search in this book',
             icon: const Icon(Icons.search),
-            onPressed: () => context.go('/search', extra: book?.label),
+            onPressed: () => context.push('/search', extra: book?.label),
           ),
         ],
       ),

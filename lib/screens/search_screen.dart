@@ -35,12 +35,20 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   void _onChanged(String value) {
+    setState(() {});
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 250), () {
       if (mounted) {
         context.read<NotesProvider>().search(value, bookLabel: _bookLabel);
       }
     });
+  }
+
+  void _clear() {
+    _debounce?.cancel();
+    _controller.clear();
+    context.read<NotesProvider>().clearSearch();
+    setState(() {});
   }
 
   @override
@@ -60,6 +68,13 @@ class _SearchScreenState extends State<SearchScreen> {
                 ? 'Search notes…'
                 : 'Search in $_bookLabel…',
             border: InputBorder.none,
+            suffixIcon: _controller.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: 'Clear search',
+                    icon: const Icon(Icons.close),
+                    onPressed: _clear,
+                  ),
           ),
         ),
         actions: [

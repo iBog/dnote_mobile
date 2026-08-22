@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../models/sync_models.dart';
+import '../utils/app_logger.dart';
 
 /// Error returned when the Dnote server rejects a request.
 class ApiException implements Exception {
@@ -35,9 +36,20 @@ class DioApi {
 
   late final Dio _dio = _buildDio();
 
+  /// The Dnote server mounts its API under `/api`; the user enters the server
+  /// root (e.g. `http://192.168.2.81:3001`) and the client appends `/api`.
+  String _apiBaseUrl() {
+    var u = baseUrl.trim();
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    if (u.endsWith('/api')) return u;
+    return '$u/api';
+  }
+
   Dio _buildDio() {
     final dio = Dio(BaseOptions(
-      baseUrl: baseUrl,
+      baseUrl: _apiBaseUrl(),
       connectTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 30),
       headers: {'CLI-Version': cliVersion},
@@ -48,7 +60,21 @@ class DioApi {
         if (key != null && key.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $key';
         }
+        logger.i('HTTP ${options.method} ${options.uri}');
         handler.next(options);
+      },
+      onResponse: (response, handler) {
+        logger.d(
+            'HTTP ${response.statusCode} ${response.requestOptions.method} '
+            '${response.requestOptions.uri}');
+        handler.next(response);
+      },
+      onError: (error, handler) {
+        logger.e(
+            'HTTP ${error.requestOptions.method} ${error.requestOptions.uri} '
+            '-> ${error.type.name} '
+            '(${error.response?.statusCode ?? 'no status'})');
+        handler.next(error);
       },
     ));
     return dio;
@@ -57,8 +83,8 @@ class DioApi {
   /// Updates the base URL and/or session key used for subsequent requests.
   void configure({String? baseUrl, String? sessionKey}) {
     if (baseUrl != null && baseUrl.isNotEmpty) {
-      this.baseUrl = baseUrl;
-      _dio.options.baseUrl = baseUrl;
+      this.baseUrl = baseUrl.trim();
+      _dio.options.baseUrl = _apiBaseUrl();
     }
     if (sessionKey != null) {
       _sessionKey = sessionKey;
@@ -92,14 +118,18 @@ class DioApi {
   // ---------------------------------------------------------------------
 
   Future<SigninResponse> signin(String email, String password) async {
+    logger.i('signin: $email');
     try {
       final res = await _dio.post('/v3/signin',
           data: {'email': email, 'password': password});
+      logger.i('signin: success for $email');
       return SigninResponse.fromJson(res.data as Map<String, dynamic>);
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
+        logger.w('signin: wrong credentials for $email');
         throw const ApiException(statusCode: 401, message: 'Wrong credentials');
       }
+      logger.e('signin: failed for $email');
       throw mapError(e);
     }
   }

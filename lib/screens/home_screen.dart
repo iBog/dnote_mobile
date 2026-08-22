@@ -31,7 +31,7 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             tooltip: 'Search',
             icon: const Icon(Icons.search),
-            onPressed: () => context.go('/search'),
+            onPressed: () => context.push('/search'),
           ),
           if (notes.syncing)
             const Padding(

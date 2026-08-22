@@ -1,5 +1,6 @@
 import '../api/dio_api.dart';
 import '../database/database_helper.dart';
+import '../utils/app_logger.dart';
 
 /// Handles authentication with a Dnote server and persists the session in the
 /// local `system` table exactly like the original client.
@@ -11,12 +12,14 @@ class AuthService {
 
   /// Signs in and stores the session key + expiry.
   Future<void> signIn(String email, String password) async {
+    logger.i('auth: signing in $email');
     final resp = await api.signin(email, password);
     await db.upsertSystem(SystemKeys.sessionToken, resp.key);
     await db.upsertSystem(
         SystemKeys.sessionTokenExpiry, resp.expiresAt.toString());
     await db.upsertSystem(SystemKeys.email, email);
     api.configure(sessionKey: resp.key);
+    logger.i('auth: signed in $email');
   }
 
   /// Signs out on the server (best effort) and clears local credentials.

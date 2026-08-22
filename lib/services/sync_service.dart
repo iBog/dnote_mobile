@@ -5,6 +5,7 @@ import '../database/database_helper.dart';
 import '../models/book.dart';
 import '../models/note.dart';
 import '../models/sync_models.dart';
+import '../utils/app_logger.dart';
 import '../utils/conflict_resolver.dart' as conflict;
 
 class NotLoggedInException implements Exception {}
@@ -89,6 +90,7 @@ class SyncService {
     bool full = false,
     Future<bool> Function(int books, int notes)? confirmEmptyServerUpload,
   }) async {
+    logger.i('sync: start (full=$full)');
     final sessionKey = await db.getSystemString(SystemKeys.sessionToken);
     if (sessionKey == null || sessionKey.isEmpty) {
       throw NotLoggedInException();
@@ -99,6 +101,9 @@ class SyncService {
     var lastMaxUsn = await db.getSystemInt(SystemKeys.lastMaxUsn) ?? 0;
 
     final syncState = await api.getSyncState();
+    logger.i('sync: server maxUsn=${syncState.maxUsn} '
+        'fullSyncBefore=${syncState.fullSyncBefore} '
+        'local lastMaxUsn=$lastMaxUsn lastSyncAt=$lastSyncAt');
 
     final bookCount = await db.countActiveBooks();
     final noteCount = await db.countActiveNotes();
@@ -153,6 +158,9 @@ class SyncService {
       uploaded = await _sendChanges();
     }
 
+    logger.i('sync: done downloadedBooks=$downloadedBooks '
+        'downloadedNotes=$downloadedNotes uploadedBooks=${uploaded.books} '
+        'uploadedNotes=${uploaded.notes}');
     return SyncResult(
       downloadedBooks: downloadedBooks,
       downloadedNotes: downloadedNotes,
@@ -535,7 +543,8 @@ class SyncService {
           respUsn = serverBook.usn;
           uploadedBooks++;
         }
-      } catch (_) {
+      } catch (e) {
+        logger.w('sync: book upload failed (${book.uuid})', error: e);
         isBehind = true;
         continue;
       }
@@ -588,7 +597,8 @@ class SyncService {
           respUsn = serverUsn;
           uploadedNotes++;
         }
-      } catch (_) {
+      } catch (e) {
+        logger.w('sync: note upload failed (${note.uuid})', error: e);
         isBehind = true;
         continue;
       }

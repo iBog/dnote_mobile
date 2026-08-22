@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -26,7 +27,8 @@ class _LoginScreenState extends State<LoginScreen> {
   void initState() {
     super.initState();
     _endpointController = TextEditingController(
-      text: context.read<SessionProvider>().apiEndpoint ??
+      text:
+          context.read<SessionProvider>().apiEndpoint ??
           DioApi.instance.baseUrl,
     );
   }
@@ -53,6 +55,8 @@ class _LoginScreenState extends State<LoginScreen> {
       _loading = true;
       _error = null;
     });
+
+    TextInput.finishAutofillContext();
 
     final session = context.read<SessionProvider>();
     try {
@@ -88,8 +92,11 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Icon(Icons.cloud_sync_outlined,
-                    size: 56, color: scheme.primary),
+                Icon(
+                  Icons.cloud_sync_outlined,
+                  size: 56,
+                  color: scheme.primary,
+                ),
                 const SizedBox(height: 12),
                 Text(
                   'Sync notes with a Dnote server',
@@ -105,38 +112,53 @@ class _LoginScreenState extends State<LoginScreen> {
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: 24),
-                TextField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Email',
-                    prefixIcon: Icon(Icons.mail_outline),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _passwordController,
-                  obscureText: _obscure,
-                  onSubmitted: (_) => _signIn(),
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: const Icon(Icons.lock_outline),
-                    suffixIcon: IconButton(
-                      icon: Icon(_obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined),
-                      onPressed: () => setState(() => _obscure = !_obscure),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _endpointController,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: 'API endpoint',
-                    helperText: 'Defaults to api.getdnote.com',
-                    prefixIcon: Icon(Icons.dns_outlined),
+                AutofillGroup(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: _emailController,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [
+                          AutofillHints.username,
+                          AutofillHints.email,
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          prefixIcon: Icon(Icons.mail_outline),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _passwordController,
+                        obscureText: _obscure,
+                        autofillHints: const [AutofillHints.password],
+                        onSubmitted: (_) => _signIn(),
+                        decoration: InputDecoration(
+                          labelText: 'Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              _obscure
+                                  ? Icons.visibility_outlined
+                                  : Icons.visibility_off_outlined,
+                            ),
+                            onPressed: () =>
+                                setState(() => _obscure = !_obscure),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _endpointController,
+                        keyboardType: TextInputType.url,
+                        decoration: const InputDecoration(
+                          labelText: 'API endpoint',
+                          helperText: 'http://localhost:3001',
+                          prefixIcon: Icon(Icons.dns_outlined),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 if (_error != null) ...[
@@ -159,9 +181,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       : const Text('Sign in'),
                 ),
                 TextButton(
-                  onPressed: _loading
-                      ? null
-                      : () => context.go('/home'),
+                  onPressed: _loading ? null : () => context.go('/home'),
                   child: const Text('Skip - use locally'),
                 ),
               ],
