@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
 import '../api/dio_api.dart';
@@ -18,6 +19,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _endpointController;
   bool _savingEndpoint = false;
+  String _version = '';
 
   @override
   void initState() {
@@ -25,6 +27,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _endpointController =
         TextEditingController(text: context.read<SessionProvider>().apiEndpoint ??
             DioApi.instance.baseUrl);
+    PackageInfo.fromPlatform().then((info) {
+      if (mounted) {
+        setState(() => _version = '${info.version} (${info.buildNumber})');
+      }
+    });
   }
 
   @override
@@ -61,7 +68,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       messenger.showSnackBar(
         const SnackBar(content: Text('Sign in to sync your notes')),
       );
-      context.go('/login');
+      context.push('/login');
     } on SyncCancelledException {
       // User declined to upload local data to an empty server.
     } catch (e) {
@@ -175,7 +182,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             trailing: session.isAuthenticated
                 ? TextButton(onPressed: _signOut, child: const Text('Sign out'))
                 : FilledButton.tonal(
-                    onPressed: () => context.go('/login'),
+                    onPressed: () => context.push('/login'),
                     child: const Text('Sign in'),
                   ),
           ),
@@ -217,12 +224,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const Divider(),
 
           _SectionHeader('About'),
-          const ListTile(
-            leading: Icon(Icons.menu_book_outlined),
-            title: Text('Dnote'),
-            subtitle: Text(
-                'Local-first notes app compatible with the Dnote client and '
-                'server.\nhttps://www.getdnote.com'),
+          ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('Dnote'),
+            subtitle: Text([
+              if (_version.isNotEmpty) 'Version $_version',
+              'Local-first notes app compatible with the Dnote client and '
+                  'server.\nhttps://www.getdnote.com',
+            ].join('\n')),
           ),
         ],
       ),

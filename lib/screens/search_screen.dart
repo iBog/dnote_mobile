@@ -125,7 +125,7 @@ class _SearchScreenState extends State<SearchScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(result.bookLabel),
-                      onTap: () => context.go('/note/${result.rowId}'),
+                      onTap: () => context.push('/note/${result.rowId}'),
                     );
                   },
                 ),

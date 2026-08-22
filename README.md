@@ -1,17 +1,66 @@
-# dnote_mobile
+# Dnote Mobile
 
-A new Flutter project.
+Local-first notes app for mobile and desktop, compatible with the
+[Dnote](https://www.getdnote.com) server and client.
 
-## Getting Started
+Dnote Mobile keeps notes in a local SQLite database and optionally syncs them
+with a Dnote server (self-hosted or `api.getdnote.com`) using the v3 API.
 
-This project is a starting point for a Flutter application.
+## Features
 
-A few resources to get you started if this is your first Flutter project:
+- Create, edit, move and delete notes and books
+- Full-text search (FTS5) with highlighted snippets
+- Incremental and full sync with conflict resolution
+- Works fully offline; syncing only requires a Dnote account
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## Requirements
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+- Flutter SDK (Dart `^3.13.0`)
+
+## Getting started
+
+```bash
+flutter pub get
+flutter run
+```
+
+## Sync
+
+Open **Settings → API endpoint** (or the **Sign in** screen) and enter the
+server URL — just the root, e.g. `http://192.168.2.81:3001`. The client appends
+`/api` automatically. Then sign in with your Dnote account.
+
+## Testing
+
+```bash
+flutter test
+```
+
+## Code quality
+
+```bash
+dart format .
+dart analyze
+```
+
+## Release build (Android)
+
+Signing requires a keystore. Create `android/key.properties`:
+
+```properties
+storePassword=<store password>
+keyPassword=<key password>
+keyAlias=upload
+storeFile=upload-keystore.jks
+```
+
+and place `upload-keystore.jks` in `android/app/`. Both files are gitignored —
+back them up; losing them means you can't update an already-published app.
+
+Then build:
+
+```bash
+flutter build apk --release
+```
+
+The APK is written to `build/app/outputs/flutter-apk/app-release.apk`.

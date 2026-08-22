@@ -73,7 +73,7 @@ class _BookScreenState extends State<BookScreen> {
                   final note = notes.notes[index];
                   return NoteTile(
                     note: note,
-                    onTap: () => context.go('/note/${note.rowId}'),
+                    onTap: () => context.push('/note/${note.rowId}'),
                     onLongPress: () => _showNoteMenu(note),
                   );
                 },
@@ -136,7 +136,7 @@ class _BookScreenState extends State<BookScreen> {
 
     switch (action) {
       case 'open':
-        context.go('/note/${note.rowId}');
+        context.push('/note/${note.rowId}');
       case 'move':
         await _moveNote(note);
       case 'delete':

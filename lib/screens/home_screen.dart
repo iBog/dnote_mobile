@@ -53,7 +53,7 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             tooltip: 'Settings',
             icon: const Icon(Icons.settings_outlined),
-            onPressed: () => context.go('/settings'),
+            onPressed: () => context.push('/settings'),
           ),
         ],
       ),
@@ -75,7 +75,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => context.go('/login'),
+                      onPressed: () => context.push('/login'),
                       child: const Text('Sign in'),
                     ),
                   ],
@@ -97,7 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         final book = notes.books[index];
                         return BookTile(
                           book: book,
-                          onTap: () => context.go('/book/${book.uuid}'),
+                          onTap: () => context.push('/book/${book.uuid}'),
                           onLongPress: () => _showBookMenu(book),
                         );
                       },
@@ -129,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
       messenger.showSnackBar(
         const SnackBar(content: Text('Sign in to sync your notes')),
       );
-      context.go('/login');
+      context.push('/login');
     } on SyncCancelledException {
       // User declined to upload local data to an empty server.
     } catch (e) {
