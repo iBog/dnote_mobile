@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../api/dio_api.dart';
 import '../providers/notes_provider.dart';
@@ -103,6 +104,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return confirmed ?? false;
   }
 
+  Future<void> _openSite() async {
+    final uri = Uri.parse('https://www.getdnote.com/');
+    if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open the website')),
+        );
+      }
+    }
+  }
+
   Future<void> _signOut() async {
     final session = context.read<SessionProvider>();
     final confirmed = await showDialog<bool>(
@@ -141,25 +153,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.only(bottom: 32),
         children: [
           _SectionHeader('Server'),
-          ListTile(
-            title: TextField(
-              controller: _endpointController,
-              decoration: const InputDecoration(
-                labelText: 'API endpoint',
-                helperText: 'Dnote server URL, e.g. http://192.168.2.81:3001',
-              ),
-            ),
-            subtitle: const Text('Applied to the next sync / sign in'),
-            trailing: _savingEndpoint
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  )
-                : FilledButton.tonal(
-                    onPressed: _saveEndpoint,
-                    child: const Text('Save'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: _endpointController,
+                  decoration: const InputDecoration(
+                    labelText: 'API endpoint',
+                    helperText: 'Dnote server URL, e.g. http://192.168.2.81:3001',
+                    helperMaxLines: 2,
                   ),
+                ),
+                const SizedBox(height: 12),
+                Center(
+                  child: _savingEndpoint
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2.5),
+                        )
+                      : FilledButton.tonal(
+                          onPressed: _saveEndpoint,
+                          child: const Text('Save'),
+                        ),
+                ),
+              ],
+            ),
           ),
           const Divider(),
 
@@ -232,6 +253,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               'Local-first notes app compatible with the Dnote client and '
                   'server.\nhttps://www.getdnote.com',
             ].join('\n')),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: _openSite,
           ),
         ],
       ),

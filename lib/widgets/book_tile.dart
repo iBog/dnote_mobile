@@ -20,6 +20,7 @@ class BookTile extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final count = book.noteCount ?? 0;
     return ListTile(
+      dense: true,
       leading: CircleAvatar(
         backgroundColor: scheme.secondaryContainer,
         foregroundColor: scheme.onSecondaryContainer,

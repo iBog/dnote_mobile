@@ -2,7 +2,7 @@ name: dnote_mobile
 description: "Dnote - local-first notes app for mobile and desktop, compatible with the Dnote server and client."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 0.7.21+1
 
 environment:
   sdk: ^3.13.0
@@ -24,7 +24,8 @@ dependencies:
   path: ^1.9.1
   logger: ^2.7.0
   package_info_plus: ^10.2.1
-
+  url_launcher: ^6.3.2
+  flutter_markdown_plus: ^1.0.12
 dev_dependencies:
   flutter_test:
     sdk: flutter

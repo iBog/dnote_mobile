@@ -152,6 +152,9 @@ class _AddNoteSheetState extends State<AddNoteSheet> {
               requestFocusOnTap: true,
               label: const Text('Book'),
               hintText: 'Select a book',
+              menuStyle: const MenuStyle(
+                visualDensity: VisualDensity.compact,
+              ),
               onSelected: _onSelected,
               filterCallback: (entries, filter) {
                 final query = filter.toLowerCase();

@@ -79,6 +79,11 @@ class NotesProvider extends ChangeNotifier {
     await loadBooks();
   }
 
+  Future<void> createBook(String label) async {
+    await db.ensureBook(label);
+    await loadBooks();
+  }
+
   Future<void> deleteBook(String label) async {
     await db.removeBookByLabel(label);
     await loadBooks();

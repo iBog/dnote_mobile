@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/note.dart';
 import '../utils/date_utils.dart';
+import '../utils/markdown_inline.dart';
 
 /// List tile for a note: first line preview + last modified date.
 class NoteTile extends StatelessWidget {
@@ -24,17 +25,22 @@ class NoteTile extends StatelessWidget {
     final date = formatNoteDate(ts);
 
     return ListTile(
+      dense: true,
       leading: note.hasConflictMarkers
           ? Icon(Icons.warning_amber_rounded, color: scheme.error)
           : Icon(Icons.note_outlined, color: scheme.onSurfaceVariant),
-      title: Text(
-        preview.isEmpty ? 'Empty note' : preview,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: preview.isEmpty
-            ? TextStyle(color: scheme.outline, fontStyle: FontStyle.italic)
-            : null,
-      ),
+      title: preview.isEmpty
+          ? Text(
+              'Empty note',
+              style: TextStyle(color: scheme.outline, fontStyle: FontStyle.italic),
+            )
+          : Text.rich(
+              TextSpan(
+                children: markdownInlineSpans(preview, linkColor: scheme.primary),
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
       subtitle: Text(
         date.isEmpty ? '' : note.isEdited ? 'Edited $date' : date,
       ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -113,6 +114,33 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
     }
   }
 
+  Future<void> _preview() async {
+    final body = _controller.text;
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close preview',
+      pageBuilder: (context, _, _) => Scaffold(
+        appBar: AppBar(
+          title: const Text('Preview'),
+          actions: [
+            IconButton(
+              tooltip: 'Close',
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.pop(context),
+            ),
+          ],
+        ),
+        body: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: MarkdownBody(
+            data: body.trim().isEmpty ? '*(empty note)*' : body,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final note = _note;
@@ -122,6 +150,11 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
       appBar: AppBar(
         title: Text(note?.bookLabel ?? 'Note'),
         actions: [
+          IconButton(
+            tooltip: 'Preview',
+            icon: const Icon(Icons.visibility_outlined),
+            onPressed: _preview,
+          ),
           IconButton(
             tooltip: 'Move to another book',
             icon: const Icon(Icons.drive_file_move_outline),

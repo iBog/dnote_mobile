@@ -6,8 +6,10 @@ import '../models/book.dart';
 import '../providers/notes_provider.dart';
 import '../providers/session_provider.dart';
 import '../services/sync_service.dart';
+import '../utils/book_name_validator.dart';
 import '../widgets/add_note_sheet.dart';
 import '../widgets/book_tile.dart';
+import '../widgets/fab_menu.dart';
 
 /// Main screen: lists all books, exposes search, settings and sync.
 class HomeScreen extends StatefulWidget {
@@ -24,93 +26,115 @@ class _HomeScreenState extends State<HomeScreen> {
     final session = context.watch<SessionProvider>();
     final scheme = Theme.of(context).colorScheme;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Dnote'),
-        actions: [
-          IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search),
-            onPressed: () => context.push('/search'),
+    return Stack(
+      children: [
+        Scaffold(
+          appBar: AppBar(
+            title: const Text('Dnote'),
+            actions: [
+              IconButton(
+                tooltip: 'Search',
+                icon: const Icon(Icons.search),
+                onPressed: () => context.push('/search'),
+              ),
+              if (notes.syncing)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 16),
+                  child: Center(
+                    child: SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                  ),
+                )
+              else
+                IconButton(
+                  tooltip: 'Sync',
+                  icon: const Icon(Icons.sync),
+                  onPressed: () => _sync(),
+                ),
+              IconButton(
+                tooltip: 'Settings',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => context.push('/settings'),
+              ),
+            ],
           ),
-          if (notes.syncing)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
-              child: Center(
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
+          body: Column(
+            children: [
+              if (!session.isAuthenticated)
+                Material(
+                  color: scheme.secondaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Sign in to sync your notes with a Dnote server. '
+                            'You can keep using Dnote locally without an account.',
+                            style: TextStyle(
+                              color: scheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => context.push('/login'),
+                          child: const Text('Sign in'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (notes.syncing) const LinearProgressIndicator(minHeight: 2),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () => _sync(),
+                  child: notes.books.isEmpty
+                      ? _EmptyState(onAdd: _addNote, syncing: notes.syncing)
+                      : ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          itemCount: notes.books.length,
+                          separatorBuilder: (_, _) => const Divider(
+                            height: 1,
+                            indent: 16,
+                            endIndent: 16,
+                          ),
+                          itemBuilder: (context, index) {
+                            final book = notes.books[index];
+                            return BookTile(
+                              book: book,
+                              onTap: () => context.push('/book/${book.uuid}'),
+                              onLongPress: () => _showBookMenu(book),
+                            );
+                          },
+                        ),
                 ),
               ),
-            )
-          else
-            IconButton(
-              tooltip: 'Sync',
-              icon: const Icon(Icons.sync),
-              onPressed: () => _sync(),
-            ),
-          IconButton(
-            tooltip: 'Settings',
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: () => context.push('/settings'),
+            ],
           ),
-        ],
-      ),
-      body: Column(
-        children: [
-          if (!session.isAuthenticated)
-            Material(
-              color: scheme.secondaryContainer,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Sign in to sync your notes with a Dnote server. '
-                        'You can keep using Dnote locally without an account.',
-                        style: TextStyle(color: scheme.onSecondaryContainer),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => context.push('/login'),
-                      child: const Text('Sign in'),
-                    ),
-                  ],
-                ),
+        ),
+        Positioned.fill(
+          child: FabMenu(
+            entries: [
+              FabMenuEntry(
+                label: 'New book',
+                icon: Icons.create_new_folder_outlined,
+                onPressed: _addBook,
               ),
-            ),
-          if (notes.syncing) const LinearProgressIndicator(minHeight: 2),
-          Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => _sync(),
-              child: notes.books.isEmpty
-                  ? _EmptyState(onAdd: _addNote, syncing: notes.syncing)
-                  : ListView.separated(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      itemCount: notes.books.length,
-                      separatorBuilder: (_, _) =>
-                          const Divider(height: 1, indent: 72),
-                      itemBuilder: (context, index) {
-                        final book = notes.books[index];
-                        return BookTile(
-                          book: book,
-                          onTap: () => context.push('/book/${book.uuid}'),
-                          onLongPress: () => _showBookMenu(book),
-                        );
-                      },
-                    ),
-            ),
+              FabMenuEntry(
+                label: 'New note',
+                icon: Icons.note_add_outlined,
+                onPressed: _addNote,
+              ),
+            ],
           ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _addNote,
-        icon: const Icon(Icons.add),
-        label: const Text('New note'),
-      ),
+        ),
+      ],
     );
   }
 
@@ -174,6 +198,46 @@ class _HomeScreenState extends State<HomeScreen> {
         onSubmit: (book, body) => notes.addNote(book, body),
       ),
     );
+  }
+
+  Future<void> _addBook() async {
+    final notes = context.read<NotesProvider>();
+    final controller = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('New book'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'Book name',
+            helperText: 'No spaces allowed',
+          ),
+          onSubmitted: (value) => Navigator.pop(ctx, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (name == null || name.isEmpty) return;
+    final error = validateBookName(name);
+    if (error != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
+    await notes.createBook(name);
   }
 
   Future<void> _showBookMenu(Book book) async {
@@ -246,8 +310,9 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (ctx) => AlertDialog(
         title: Text('Delete "${book.label}"?'),
         content: const Text(
-            'This will delete the book and all of its notes. The change is '
-            'synced to the server on the next sync.'),
+          'This will delete the book and all of its notes. The change is '
+          'synced to the server on the next sync.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),

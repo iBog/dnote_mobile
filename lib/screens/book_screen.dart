@@ -65,16 +65,22 @@ class _BookScreenState extends State<BookScreen> {
                   ),
                 ],
               )
-            : ListView.separated(
+            : ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
                 itemCount: notes.notes.length,
-                separatorBuilder: (_, _) => const Divider(height: 1, indent: 72),
                 itemBuilder: (context, index) {
                   final note = notes.notes[index];
-                  return NoteTile(
-                    note: note,
-                    onTap: () => context.push('/note/${note.rowId}'),
-                    onLongPress: () => _showNoteMenu(note),
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      NoteTile(
+                        note: note,
+                        onTap: () => context.push('/note/${note.rowId}'),
+                        onLongPress: () => _showNoteMenu(note),
+                      ),
+                      if (index < notes.notes.length - 1)
+                        const Divider(height: 1, indent: 16, endIndent: 16),
+                    ],
                   );
                 },
               ),
