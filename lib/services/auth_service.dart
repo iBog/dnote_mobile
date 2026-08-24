@@ -25,10 +25,27 @@ class AuthService {
   /// Signs out on the server (best effort) and clears local credentials.
   Future<void> signOut() async {
     await api.signout();
+    await clearLocalSession();
+  }
+
+  /// Drops the stored session without touching the server. Used when the
+  /// session is already known to be dead (expired, or rejected with a 401),
+  /// where calling `/v3/signout` would just fail.
+  Future<void> clearLocalSession() async {
     await db.deleteSystem(SystemKeys.sessionToken);
     await db.deleteSystem(SystemKeys.sessionTokenExpiry);
     await db.deleteSystem(SystemKeys.email);
     api.clearSession();
+  }
+
+  /// Expiry of the stored session, or null when unknown.
+  Future<DateTime?> getSessionExpiry() async {
+    final raw = await db.getSystemInt(SystemKeys.sessionTokenExpiry);
+    if (raw == null || raw <= 0) return null;
+    // Dnote sends `expires_at` as Unix seconds; tolerate milliseconds too so
+    // a server that differs does not log the user out on every launch.
+    final ms = raw > 100000000000 ? raw : raw * 1000;
+    return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
   }
 
   Future<String?> getSessionKey() =>
@@ -46,18 +63,31 @@ class AuthService {
   }
 
   /// Restores the stored session into [DioApi] (no network involved).
+  ///
+  /// Returns false for a missing or already expired session, so the app does
+  /// not present itself as signed in with a token every request will reject.
   Future<bool> restoreSession() async {
+    // The endpoint applies whether or not a session survives, so a later
+    // sign-in still targets the user's own server.
+    final endpoint = await getApiEndpoint();
+    if (endpoint != null && endpoint.isNotEmpty) {
+      api.configure(baseUrl: endpoint);
+    }
+
     final key = await getSessionKey();
     if (key == null || key.isEmpty) {
       api.configure(sessionKey: null);
       return false;
     }
-    final endpoint = await getApiEndpoint();
-    if (endpoint != null && endpoint.isNotEmpty) {
-      api.configure(baseUrl: endpoint, sessionKey: key);
-    } else {
-      api.configure(sessionKey: key);
+
+    final expiry = await getSessionExpiry();
+    if (expiry != null && !expiry.isAfter(DateTime.now().toUtc())) {
+      logger.i('auth: stored session expired at $expiry, clearing');
+      await clearLocalSession();
+      return false;
     }
+
+    api.configure(sessionKey: key);
     return true;
   }
 }

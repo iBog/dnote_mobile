@@ -45,6 +45,15 @@ class SessionProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Drops a session the server has already rejected (expired or 401),
+  /// without the pointless round trip to `/v3/signout`.
+  Future<void> invalidateSession() async {
+    await authService.clearLocalSession();
+    _email = null;
+    _status = AuthStatus.unauthenticated;
+    notifyListeners();
+  }
+
   Future<void> saveApiEndpoint(String endpoint) async {
     await authService.saveApiEndpoint(endpoint);
     _apiEndpoint = endpoint;

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 /// A note. Mirrors the `notes` table used by the original Dnote client.
 class Note {
-  final int rowId;
   final String uuid;
   final String bookUuid;
   final String body;
@@ -16,7 +15,6 @@ class Note {
   final String? bookLabel;
 
   const Note({
-    this.rowId = 0,
     required this.uuid,
     required this.bookUuid,
     required this.body,
@@ -29,7 +27,6 @@ class Note {
   });
 
   Note copyWith({
-    int? rowId,
     String? uuid,
     String? bookUuid,
     String? body,
@@ -41,7 +38,6 @@ class Note {
     String? bookLabel,
   }) {
     return Note(
-      rowId: rowId ?? this.rowId,
       uuid: uuid ?? this.uuid,
       bookUuid: bookUuid ?? this.bookUuid,
       body: body ?? this.body,
@@ -57,7 +53,6 @@ class Note {
   /// Builds a note from a SQLite row.
   factory Note.fromRow(Map<String, Object?> row) {
     return Note(
-      rowId: (row['rowid'] as int?) ?? (row['row_id'] as int?) ?? 0,
       uuid: row['uuid'] as String,
       bookUuid: row['book_uuid'] as String,
       body: (row['body'] as String?) ?? '',
@@ -102,12 +97,14 @@ class Note {
 
 /// A search hit from the FTS index.
 class SearchResult {
-  final int rowId;
+  /// Note uuid. Deliberately not a SQLite rowid: rowids are recycled after a
+  /// DELETE, so a stale one can resolve to a completely different note.
+  final String uuid;
   final String bookLabel;
   final String snippet;
 
   const SearchResult({
-    required this.rowId,
+    required this.uuid,
     required this.bookLabel,
     required this.snippet,
   });

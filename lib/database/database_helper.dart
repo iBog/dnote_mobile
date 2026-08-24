@@ -34,8 +34,13 @@ class DatabaseHelper {
   static const _dbDirName = 'dnote';
   static const _dbFileName = 'dnote.db';
 
+  /// 1: original schema (matches the Dnote CLI).
+  /// 2: unique index on `system(key)`, so upserts cannot duplicate a key.
+  /// 3: indexes on `notes`, which had none at all.
+  static const _dbVersion = 3;
+
   Database? _db;
-  bool _ftsEnabled = true;
+  bool _ftsEnabled = false;
 
   Future<Database> get database async => _db ??= await _open();
 
@@ -57,11 +62,25 @@ class DatabaseHelper {
       await dbDir.create(recursive: true);
     }
 
-    return openDatabase(
+    final db = await openDatabase(
       p.join(dbDir.path, _dbFileName),
-      version: 1,
+      version: _dbVersion,
       onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
     );
+    // `_onCreate` runs only when the file is first created, so the flag it
+    // sets is gone by the next launch. Derive it from the actual schema on
+    // every open instead.
+    await _detectFts(db);
+    return db;
+  }
+
+  /// Records whether the FTS5 index exists in this database file.
+  Future<void> _detectFts(DatabaseExecutor db) async {
+    final rows = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'note_fts'",
+    );
+    _ftsEnabled = rows.isNotEmpty;
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -81,6 +100,7 @@ class DatabaseHelper {
         value text NOT NULL
       )
     ''');
+    await db.execute(_systemKeyIndexSql);
     await db.execute('''
       CREATE TABLE notes (
         uuid text NOT NULL,
@@ -93,10 +113,14 @@ class DatabaseHelper {
         deleted bool DEFAULT false
       )
     ''');
+    for (final sql in _noteIndexesSql) {
+      await db.execute(sql);
+    }
 
     // FTS5 is unavailable on some Android builds (e.g. this emulator image);
     // in that case we skip the full-text index and fall back to LIKE search.
-    _ftsEnabled = false;
+    // Whether the table ended up being created is re-detected on every open
+    // by `_detectFts`, so no flag is set here.
     try {
       await db.execute(
         'CREATE VIRTUAL TABLE note_fts USING fts5('
@@ -122,13 +146,56 @@ class DatabaseHelper {
           INSERT INTO note_fts(rowid, body) VALUES (new.rowid, new.body);
         END
       ''');
-      _ftsEnabled = true;
     } catch (_) {
-      _ftsEnabled = false;
+      // No FTS5 in this SQLite build; search falls back to LIKE.
     }
 
     await db.insert('system', {'key': SystemKeys.schema, 'value': '14'});
     await db.insert('system', {'key': SystemKeys.remoteSchema, 'value': '1'});
+  }
+
+  static const _systemKeyIndexSql =
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_system_key ON system(key)';
+
+  /// Indexes for `notes`. Without them every note lookup is a full table
+  /// scan, and a sync does one per note the server sends.
+  ///
+  /// `idx_notes_uuid` is deliberately NOT unique: an existing database could
+  /// already hold a duplicate uuid, and failing the migration would be worse
+  /// than the duplicate.
+  ///
+  /// `idx_notes_dirty` is partial because `dirty = 0` holds for nearly every
+  /// row, which would make a plain index on the column useless.
+  static const _noteIndexesSql = [
+    'CREATE INDEX IF NOT EXISTS idx_notes_uuid ON notes(uuid)',
+    'CREATE INDEX IF NOT EXISTS idx_notes_book '
+        'ON notes(book_uuid, deleted, added_on)',
+    'CREATE INDEX IF NOT EXISTS idx_notes_dirty '
+        'ON notes(book_uuid) WHERE dirty = 1',
+  ];
+
+  /// Runs the pending schema migrations against [db]. Same code path as the
+  /// `onUpgrade` callback, reachable from tests.
+  @visibleForTesting
+  Future<void> upgradeSchema(Database db, int oldVersion) =>
+      _onUpgrade(db, oldVersion, _dbVersion);
+
+  Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      // Without a unique key, the old read-then-write upsert could leave more
+      // than one row per key. Keep the most recently written one, then let the
+      // index enforce uniqueness from here on.
+      await db.execute(
+        'DELETE FROM system WHERE rowid NOT IN '
+        '(SELECT max(rowid) FROM system GROUP BY key)',
+      );
+      await db.execute(_systemKeyIndexSql);
+    }
+    if (oldVersion < 3) {
+      for (final sql in _noteIndexesSql) {
+        await db.execute(sql);
+      }
+    }
   }
 
   bool get ftsEnabled => _ftsEnabled;
@@ -158,16 +225,20 @@ class DatabaseHelper {
     return value == null ? null : int.tryParse(value);
   }
 
+  /// Writes a system key in a single statement.
+  ///
+  /// The previous read-then-insert-or-update pair had an await between the two
+  /// halves, so two interleaved writers could both decide to insert. `INSERT
+  /// OR REPLACE` leans on the unique index instead and is atomic. (Not the
+  /// `ON CONFLICT` upsert syntax: that needs SQLite 3.24, which is newer than
+  /// what the oldest supported Android ships.)
   Future<void> upsertSystem(String key, String value,
       {DatabaseExecutor? txn}) async {
     final db = await _exec(txn);
-    final existing = await getSystemString(key, txn: db);
-    if (existing == null) {
-      await db.insert('system', {'key': key, 'value': value});
-    } else {
-      await db.update('system', {'value': value},
-          where: 'key = ?', whereArgs: [key]);
-    }
+    await db.rawInsert(
+      'INSERT OR REPLACE INTO system (key, value) VALUES (?, ?)',
+      [key, value],
+    );
   }
 
   Future<void> deleteSystem(String key, {DatabaseExecutor? txn}) async {
@@ -282,7 +353,7 @@ class DatabaseHelper {
   Future<List<Note>> getNotes(String bookUuid) async {
     final db = await database;
     final rows = await db.rawQuery('''
-      SELECT rowid, uuid, book_uuid, body, added_on, edited_on, usn, dirty, deleted
+      SELECT uuid, book_uuid, body, added_on, edited_on, usn, dirty, deleted
       FROM notes
       WHERE book_uuid = ? AND deleted = 0
       ORDER BY added_on ASC
@@ -290,13 +361,18 @@ class DatabaseHelper {
     return rows.map(Note.fromRow).toList();
   }
 
-  Future<Note?> getNoteByRowId(int rowId, {DatabaseExecutor? txn}) async {
+  /// Loads an active note by uuid, with its book label joined in so callers
+  /// can show it without a second query.
+  Future<Note?> getActiveNote(String uuid, {DatabaseExecutor? txn}) async {
     final db = await _exec(txn);
-    final rows = await db.rawQuery(
-      'SELECT rowid, uuid, book_uuid, body, added_on, edited_on, usn, dirty, deleted '
-      'FROM notes WHERE rowid = ? AND deleted = 0',
-      [rowId],
-    );
+    final rows = await db.rawQuery('''
+      SELECT notes.uuid, notes.book_uuid, notes.body, notes.added_on,
+             notes.edited_on, notes.usn, notes.dirty, notes.deleted,
+             books.label AS book_label
+      FROM notes
+      LEFT JOIN books ON books.uuid = notes.book_uuid
+      WHERE notes.uuid = ? AND notes.deleted = 0
+    ''', [uuid]);
     if (rows.isEmpty) return null;
     return Note.fromRow(rows.first);
   }
@@ -304,7 +380,7 @@ class DatabaseHelper {
   Future<Note?> getNoteByUUID(String uuid, {DatabaseExecutor? txn}) async {
     final db = await _exec(txn);
     final rows = await db.rawQuery(
-      'SELECT rowid, uuid, book_uuid, body, added_on, edited_on, usn, dirty, deleted '
+      'SELECT uuid, book_uuid, body, added_on, edited_on, usn, dirty, deleted '
       'FROM notes WHERE uuid = ?',
       [uuid],
     );
@@ -334,26 +410,24 @@ class DatabaseHelper {
       dirty: true,
     );
     await db.insert('notes', note.toRow());
-    final row = await db.rawQuery(
-      'SELECT rowid FROM notes WHERE uuid = ?', [note.uuid]);
-    return note.copyWith(rowId: row.first['rowid'] as int);
+    return note;
   }
 
-  Future<void> updateNoteContent(int rowId, String body,
+  Future<void> updateNoteContent(String uuid, String body,
       {DatabaseExecutor? txn}) async {
     final db = await _exec(txn);
     final nowNano = DateTime.now().microsecondsSinceEpoch * 1000;
     await db.update('notes', {'body': body, 'edited_on': nowNano, 'dirty': 1},
-        where: 'rowid = ?', whereArgs: [rowId]);
+        where: 'uuid = ?', whereArgs: [uuid]);
   }
 
-  Future<void> moveNote(int rowId, String bookUuid,
+  Future<void> moveNote(String uuid, String bookUuid,
       {DatabaseExecutor? txn}) async {
     final db = await _exec(txn);
     final nowNano = DateTime.now().microsecondsSinceEpoch * 1000;
     await db.update('notes',
         {'book_uuid': bookUuid, 'edited_on': nowNano, 'dirty': 1},
-        where: 'rowid = ?', whereArgs: [rowId]);
+        where: 'uuid = ?', whereArgs: [uuid]);
   }
 
   /// Soft-deletes a note (clears body, marks dirty). Same as `dnote remove`.
@@ -395,30 +469,41 @@ class DatabaseHelper {
   Future<List<Note>> getSyncableNotes({DatabaseExecutor? txn}) async {
     final db = await _exec(txn);
     final rows = await db.rawQuery(
-      'SELECT rowid, uuid, book_uuid, body, added_on, edited_on, usn, dirty, deleted '
+      'SELECT uuid, book_uuid, body, added_on, edited_on, usn, dirty, deleted '
       'FROM notes WHERE dirty = 1');
     return rows.map(Note.fromRow).toList();
   }
 
-  /// Applies a merged (downloaded) book to the local database.
+  /// Applies a merged (downloaded or just uploaded) book to the local
+  /// database.
+  ///
+  /// [dirty] must be cleared once the local state matches the server, or the
+  /// book is re-uploaded on every subsequent sync.
   Future<void> mergeServerBook({
     required String uuid,
     required int usn,
     required String label,
     required bool deleted,
     required bool insert,
+    bool dirty = false,
     DatabaseExecutor? txn,
   }) async {
     final db = await _exec(txn);
     if (insert) {
       await insertBook(
-        Book(uuid: uuid, label: label, usn: usn, deleted: deleted),
+        Book(
+          uuid: uuid,
+          label: label,
+          usn: usn,
+          deleted: deleted,
+          dirty: dirty,
+        ),
         txn: db,
       );
     } else {
       await db.rawUpdate(
-        'UPDATE books SET usn = ?, uuid = ?, label = ?, deleted = ? WHERE uuid = ?',
-        [usn, uuid, label, deleted ? 1 : 0, uuid],
+        'UPDATE books SET usn = ?, label = ?, deleted = ?, dirty = ? WHERE uuid = ?',
+        [usn, label, deleted ? 1 : 0, dirty ? 1 : 0, uuid],
       );
     }
   }
@@ -446,12 +531,18 @@ class DatabaseHelper {
     }
   }
 
-  /// Applies a merged (downloaded) note to the local database.
+  /// Applies a merged (downloaded or just uploaded) note to the local
+  /// database.
+  ///
+  /// [addedOn] is the server's creation timestamp. It is only written when
+  /// positive, so a merge that carries no timestamp never clobbers a good
+  /// local one.
   Future<void> mergeServerNote({
     required String uuid,
     required String bookUuid,
     required int usn,
     required String body,
+    required int addedOn,
     required int editedOn,
     required bool deleted,
     required bool dirty,
@@ -465,7 +556,7 @@ class DatabaseHelper {
           uuid: uuid,
           bookUuid: bookUuid,
           body: body,
-          addedOn: 0,
+          addedOn: addedOn,
           editedOn: editedOn,
           usn: usn,
           deleted: deleted,
@@ -473,12 +564,34 @@ class DatabaseHelper {
         ),
         txn: db,
       );
-    } else {
-      await db.rawUpdate(
-        'UPDATE notes SET usn = ?, book_uuid = ?, body = ?, edited_on = ?, deleted = ?, dirty = ? WHERE uuid = ?',
-        [usn, bookUuid, body, editedOn, deleted ? 1 : 0, dirty ? 1 : 0, uuid],
-      );
+      return;
     }
+
+    final sets = <String>[
+      'usn = ?',
+      'book_uuid = ?',
+      'body = ?',
+      'edited_on = ?',
+      'deleted = ?',
+      'dirty = ?',
+    ];
+    final args = <Object?>[
+      usn,
+      bookUuid,
+      body,
+      editedOn,
+      deleted ? 1 : 0,
+      dirty ? 1 : 0,
+    ];
+    if (addedOn > 0) {
+      sets.add('added_on = ?');
+      args.add(addedOn);
+    }
+    args.add(uuid);
+    await db.rawUpdate(
+      'UPDATE notes SET ${sets.join(', ')} WHERE uuid = ?',
+      args,
+    );
   }
 
   Future<void> expungeNote(String uuid, {DatabaseExecutor? txn}) async {
@@ -605,8 +718,8 @@ class DatabaseHelper {
 
   /// Full-text search over note bodies, escaping each term as a phrase.
   Future<List<SearchResult>> searchNotes(String query,
-      {String? bookLabel}) async {
-    final db = await database;
+      {String? bookLabel, DatabaseExecutor? txn}) async {
+    final db = await _exec(txn);
 
     if (_ftsEnabled) {
       final terms = query
@@ -618,12 +731,12 @@ class DatabaseHelper {
 
       final args = <Object?>[terms];
       var sql = '''
-        SELECT notes.rowid, books.label AS book_label,
+        SELECT notes.uuid, books.label AS book_label,
                snippet(note_fts, 0, '<dnotehl>', '</dnotehl>', '...', 28) AS snippet
         FROM note_fts
         INNER JOIN notes ON notes.rowid = note_fts.rowid
         INNER JOIN books ON notes.book_uuid = books.uuid
-        WHERE note_fts MATCH ?
+        WHERE note_fts MATCH ? AND notes.deleted = 0 AND books.deleted = 0
       ''';
       if (bookLabel != null && bookLabel.isNotEmpty) {
         sql += ' AND books.label = ?';
@@ -633,7 +746,7 @@ class DatabaseHelper {
         final rows = await db.rawQuery(sql, args);
         return rows
             .map((r) => SearchResult(
-                  rowId: r['rowid'] as int,
+                  uuid: r['uuid'] as String,
                   bookLabel: r['book_label'] as String,
                   snippet: r['snippet'] as String? ?? '',
                 ))
@@ -645,10 +758,10 @@ class DatabaseHelper {
 
     final likeArg = '%$query%';
     var sql = '''
-      SELECT notes.rowid, books.label AS book_label, notes.body AS snippet
+      SELECT notes.uuid, books.label AS book_label, notes.body AS snippet
       FROM notes
       INNER JOIN books ON notes.book_uuid = books.uuid
-      WHERE notes.deleted = 0 AND notes.body LIKE ?
+      WHERE notes.deleted = 0 AND books.deleted = 0 AND notes.body LIKE ?
     ''';
     final args = <Object?>[likeArg];
     if (bookLabel != null && bookLabel.isNotEmpty) {
@@ -659,7 +772,7 @@ class DatabaseHelper {
     final rows = await db.rawQuery(sql, args);
     return rows
         .map((r) => SearchResult(
-              rowId: r['rowid'] as int,
+              uuid: r['uuid'] as String,
               bookLabel: r['book_label'] as String,
               snippet: r['snippet'] as String? ?? '',
             ))

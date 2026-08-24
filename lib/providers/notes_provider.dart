@@ -100,14 +100,14 @@ class NotesProvider extends ChangeNotifier {
     return note;
   }
 
-  Future<void> updateNote(int rowId, String body) async {
-    await db.updateNoteContent(rowId, body);
+  Future<void> updateNote(String uuid, String body) async {
+    await db.updateNoteContent(uuid, body);
     await refreshCurrentNotes();
     await loadBooks();
   }
 
-  Future<void> moveNote(int rowId, String bookUuid) async {
-    await db.moveNote(rowId, bookUuid);
+  Future<void> moveNote(String uuid, String bookUuid) async {
+    await db.moveNote(uuid, bookUuid);
     await refreshCurrentNotes();
     await loadBooks();
   }
@@ -118,7 +118,7 @@ class NotesProvider extends ChangeNotifier {
     await loadBooks();
   }
 
-  Future<Note?> getNote(int rowId) => db.getNoteByRowId(rowId);
+  Future<Note?> getNote(String uuid) => db.getActiveNote(uuid);
 
   // ---------------------------------------------------------------------
   // Search
@@ -172,12 +172,30 @@ class NotesProvider extends ChangeNotifier {
       if (result.downloadedNotes > 0 || result.downloadedBooks > 0) {
         parts.add('downloaded ${result.downloadedNotes} notes');
       }
-      _lastSyncMessage =
-          parts.isEmpty ? 'Already up to date' : 'Synced: ${parts.join(', ')}';
+      if (result.hasFailures) {
+        // A partial sync must not read as a clean one.
+        final failed = result.failedUploads;
+        _syncError = 'Could not upload ${failed.length} item(s): '
+            '${failed.take(3).join(', ')}${failed.length > 3 ? '…' : ''}';
+        _lastSyncMessage = parts.isEmpty
+            ? 'Sync incomplete: ${failed.length} item(s) not uploaded'
+            : 'Synced: ${parts.join(', ')} — '
+                '${failed.length} item(s) not uploaded';
+      } else {
+        _lastSyncMessage = parts.isEmpty
+            ? 'Already up to date'
+            : 'Synced: ${parts.join(', ')}';
+      }
       _lastSyncTime = DateTime.now().toString();
       await loadBooks();
       await refreshCurrentNotes();
       return result;
+    } on NotLoggedInException {
+      // The server rejected the stored session: drop it locally so the UI
+      // stops claiming the user is signed in.
+      await sessionProvider.invalidateSession();
+      _syncError = 'Session expired, sign in again';
+      rethrow;
     } catch (e) {
       if (e is! SyncCancelledException) {
         _syncError = e.toString();

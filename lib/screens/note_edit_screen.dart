@@ -8,9 +8,9 @@ import '../providers/notes_provider.dart';
 
 /// View / edit a single note.
 class NoteEditScreen extends StatefulWidget {
-  final int rowId;
+  final String uuid;
 
-  const NoteEditScreen({super.key, required this.rowId});
+  const NoteEditScreen({super.key, required this.uuid});
 
   @override
   State<NoteEditScreen> createState() => _NoteEditScreenState();
@@ -40,7 +40,7 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
   }
 
   Future<void> _load() async {
-    final note = await context.read<NotesProvider>().getNote(widget.rowId);
+    final note = await context.read<NotesProvider>().getNote(widget.uuid);
     if (!mounted) return;
     setState(() {
       _note = note;
@@ -53,7 +53,7 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
     if (_saving || _note == null) return;
     setState(() => _saving = true);
     try {
-      await context.read<NotesProvider>().updateNote(widget.rowId, _controller.text);
+      await context.read<NotesProvider>().updateNote(widget.uuid, _controller.text);
       if (mounted) context.pop();
     } catch (e) {
       if (mounted) {
@@ -62,6 +62,40 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
             .showSnackBar(SnackBar(content: Text('Failed to save: $e')));
       }
     }
+  }
+
+  /// Asks what to do with unsaved edits when the user leaves the screen.
+  /// Returns true when it is safe to pop.
+  Future<bool> _confirmDiscard() async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unsaved changes'),
+        content: const Text('This note has edits that have not been saved.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('Keep editing'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            child: const Text('Discard'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'save'),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+
+    if (action == 'discard') return true;
+    if (action == 'save' && mounted) {
+      // `_save` pops on success and reports the failure itself, so never
+      // let the pop through from here.
+      await _save();
+    }
+    return false;
   }
 
   Future<void> _move() async {
@@ -81,7 +115,7 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
       ),
     );
     if (targetUuid == null || !mounted) return;
-    await notes.moveNote(widget.rowId, targetUuid);
+    await notes.moveNote(widget.uuid, targetUuid);
     await _load();
   }
 
@@ -146,6 +180,19 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
     final note = _note;
     final scheme = Theme.of(context).colorScheme;
 
+    return PopScope(
+      canPop: !_dirty || _saving,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final router = GoRouter.of(context);
+        final shouldPop = await _confirmDiscard();
+        if (shouldPop && mounted) router.pop();
+      },
+      child: _buildScaffold(note, scheme),
+    );
+  }
+
+  Widget _buildScaffold(Note? note, ColorScheme scheme) {
     return Scaffold(
       appBar: AppBar(
         title: Text(note?.bookLabel ?? 'Note'),
@@ -203,8 +250,21 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
               ),
             ),
           Expanded(
-            child: _loaded
-                ? Padding(
+            child: !_loaded
+                ? const Center(child: CircularProgressIndicator())
+                : note == null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'This note no longer exists. It may have been deleted '
+                        'here or on another device.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                  )
+                : Padding(
                     padding: const EdgeInsets.all(16),
                     child: TextField(
                       controller: _controller,
@@ -217,8 +277,7 @@ class _NoteEditScreenState extends State<NoteEditScreen> {
                         hintText: 'Write your note…',
                       ),
                     ),
-                  )
-                : const Center(child: CircularProgressIndicator()),
+                  ),
           ),
         ],
       ),

@@ -75,7 +75,7 @@ class _BookScreenState extends State<BookScreen> {
                     children: [
                       NoteTile(
                         note: note,
-                        onTap: () => context.push('/note/${note.rowId}'),
+                        onTap: () => context.push('/note/${note.uuid}'),
                         onLongPress: () => _showNoteMenu(note),
                       ),
                       if (index < notes.notes.length - 1)
@@ -142,7 +142,7 @@ class _BookScreenState extends State<BookScreen> {
 
     switch (action) {
       case 'open':
-        context.push('/note/${note.rowId}');
+        context.push('/note/${note.uuid}');
       case 'move':
         await _moveNote(note);
       case 'delete':
@@ -167,7 +167,7 @@ class _BookScreenState extends State<BookScreen> {
       ),
     );
     if (targetUuid == null || !mounted) return;
-    await notes.moveNote(note.rowId, targetUuid);
+    await notes.moveNote(note.uuid, targetUuid);
   }
 
   Future<void> _deleteNote(Note note) async {

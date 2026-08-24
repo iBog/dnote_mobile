@@ -19,12 +19,19 @@ class SyncResult {
   final int uploadedBooks;
   final int uploadedNotes;
 
+  /// Items that could not be uploaded. A sync that finishes with a non-empty
+  /// list is only a partial success and must be reported as such.
+  final List<String> failedUploads;
+
   const SyncResult({
     required this.downloadedBooks,
     required this.downloadedNotes,
     required this.uploadedBooks,
     required this.uploadedNotes,
+    this.failedUploads = const [],
   });
+
+  bool get hasFailures => failedUploads.isNotEmpty;
 
   bool get changedSomething =>
       downloadedBooks > 0 ||
@@ -60,10 +67,22 @@ class _MergeCounts {
 }
 
 class _UploadResult {
+  /// The server's USN moved past what this client expected, so a follow-up
+  /// step sync is worth doing.
   final bool isBehind;
   final int books;
   final int notes;
-  const _UploadResult({required this.isBehind, required this.books, required this.notes});
+
+  /// Items that could not be uploaded at all (network error, server error).
+  /// Distinct from [isBehind]: retrying immediately will not help.
+  final List<String> failures;
+
+  const _UploadResult({
+    required this.isBehind,
+    required this.books,
+    required this.notes,
+    this.failures = const [],
+  });
 }
 
 class _MergeReport {
@@ -89,6 +108,24 @@ class SyncService {
   Future<SyncResult> sync({
     bool full = false,
     Future<bool> Function(int books, int notes)? confirmEmptyServerUpload,
+  }) async {
+    try {
+      return await _runSync(
+        full: full,
+        confirmEmptyServerUpload: confirmEmptyServerUpload,
+      );
+    } catch (e) {
+      // Turns a rejected session into NotLoggedInException so the UI can send
+      // the user to the sign-in screen instead of showing a raw HTTP error.
+      _rethrowIfUnauthorized(e);
+      rethrow;
+    }
+  }
+
+  Future<SyncResult> _runSync({
+    required bool full,
+    required Future<bool> Function(int books, int notes)?
+        confirmEmptyServerUpload,
   }) async {
     logger.i('sync: start (full=$full)');
     final sessionKey = await db.getSystemString(SystemKeys.sessionToken);
@@ -160,12 +197,14 @@ class SyncService {
 
     logger.i('sync: done downloadedBooks=$downloadedBooks '
         'downloadedNotes=$downloadedNotes uploadedBooks=${uploaded.books} '
-        'uploadedNotes=${uploaded.notes}');
+        'uploadedNotes=${uploaded.notes} '
+        'failedUploads=${uploaded.failures.length}');
     return SyncResult(
       downloadedBooks: downloadedBooks,
       downloadedNotes: downloadedNotes,
       uploadedBooks: uploaded.books,
       uploadedNotes: uploaded.notes,
+      failedUploads: uploaded.failures,
     );
   }
 
@@ -179,8 +218,17 @@ class SyncService {
     while (true) {
       final frag = await api.getSyncFragment(nextAfterUsn);
       buf.add(frag);
+      // The cursor must strictly advance. A server that keeps replying with
+      // the same (or a lower) frag_max_usn would otherwise loop forever,
+      // accumulating fragments in memory.
+      if (frag.fragMaxUsn <= nextAfterUsn) {
+        if (frag.fragMaxUsn != 0) {
+          logger.w('sync: fragment cursor did not advance '
+              '($nextAfterUsn -> ${frag.fragMaxUsn}), stopping');
+        }
+        break;
+      }
       nextAfterUsn = frag.fragMaxUsn;
-      if (nextAfterUsn == 0) break;
     }
     return buf;
   }
@@ -305,6 +353,7 @@ class SyncService {
       usn: b.usn,
       label: b.label,
       deleted: b.deleted,
+      dirty: false,
       insert: insert,
       txn: txn,
     );
@@ -329,6 +378,7 @@ class SyncService {
           bookUuid: n.bookUuid,
           usn: n.usn,
           body: n.body,
+          addedOn: n.addedOn,
           editedOn: n.editedOn,
           deleted: n.deleted,
           dirty: false,
@@ -349,6 +399,7 @@ class SyncService {
         bookUuid: n.bookUuid,
         usn: n.usn,
         body: n.body,
+        addedOn: n.addedOn,
         editedOn: n.editedOn,
         deleted: n.deleted,
         dirty: false,
@@ -376,6 +427,7 @@ class SyncService {
         bookUuid: n.bookUuid,
         usn: n.usn,
         body: n.body,
+        addedOn: n.addedOn,
         editedOn: n.editedOn,
         deleted: n.deleted,
         dirty: false,
@@ -391,6 +443,7 @@ class SyncService {
       bookUuid: mr.bookUuid,
       usn: n.usn,
       body: mr.body,
+      addedOn: n.addedOn,
       editedOn: mr.editedOn,
       deleted: n.deleted,
       dirty: false,
@@ -476,6 +529,10 @@ class SyncService {
       final inList =
           list.books.containsKey(s.uuid) || list.expungedBooks.contains(s.uuid);
       if (!inList && (!s.dirty || s.usn != 0)) {
+        // Drop the book's notes first. Left behind they would reference a
+        // book row that no longer exists: invisible in the UI and in search
+        // (both join on books) yet still counted as active notes.
+        await db.deleteNotesOfBook(s.uuid, txn: txn);
         await db.expungeBook(s.uuid, txn: txn);
       }
     }
@@ -505,6 +562,7 @@ class SyncService {
     var isBehind = false;
     var uploadedBooks = 0;
     var uploadedNotes = 0;
+    final failures = <String>[];
 
     final books = await db.getSyncableBooks();
     for (final book in books) {
@@ -530,6 +588,7 @@ class SyncService {
           final resp = await api.deleteBook(book.uuid);
           await db.expungeBook(book.uuid);
           respUsn = (resp['usn'] as num?)?.toInt() ?? 0;
+          uploadedBooks++;
         } else {
           final resp = await api.updateBook(book.uuid, book.label);
           final serverBook = Book.fromServerJson(resp);
@@ -538,14 +597,18 @@ class SyncService {
             usn: serverBook.usn,
             label: serverBook.label,
             deleted: false,
+            dirty: false,
             insert: false,
           );
           respUsn = serverBook.usn;
           uploadedBooks++;
         }
       } catch (e) {
+        _rethrowIfUnauthorized(e);
+        // A failed upload is not the same as the server being ahead: retrying
+        // right away would just fail again. Record it and report it instead.
         logger.w('sync: book upload failed (${book.uuid})', error: e);
-        isBehind = true;
+        failures.add('book "${book.label}"');
         continue;
       }
 
@@ -581,6 +644,7 @@ class SyncService {
           final resp = await api.deleteNote(note.uuid);
           await db.expungeNote(note.uuid);
           respUsn = (resp['usn'] as num?)?.toInt() ?? 0;
+          uploadedNotes++;
         } else {
           final resp = await api.updateNote(note.uuid, note.bookUuid, note.body);
           final serverUsn = (resp['usn'] as num?)?.toInt() ?? 0;
@@ -589,6 +653,7 @@ class SyncService {
             bookUuid: note.bookUuid,
             usn: serverUsn,
             body: note.body,
+            addedOn: note.addedOn,
             editedOn: note.editedOn,
             deleted: false,
             dirty: false,
@@ -598,8 +663,9 @@ class SyncService {
           uploadedNotes++;
         }
       } catch (e) {
+        _rethrowIfUnauthorized(e);
         logger.w('sync: note upload failed (${note.uuid})', error: e);
-        isBehind = true;
+        failures.add('note ${note.uuid}');
         continue;
       }
 
@@ -613,6 +679,20 @@ class SyncService {
     }
 
     return _UploadResult(
-        isBehind: isBehind, books: uploadedBooks, notes: uploadedNotes);
+      isBehind: isBehind,
+      books: uploadedBooks,
+      notes: uploadedNotes,
+      failures: failures,
+    );
+  }
+
+  /// Aborts the whole sync when the server rejects our session, so the caller
+  /// can send the user back to the sign-in screen instead of silently
+  /// retrying with a dead token.
+  void _rethrowIfUnauthorized(Object error) {
+    if (api.mapError(error).statusCode == 401) {
+      logger.w('sync: session rejected by the server (401)');
+      throw NotLoggedInException();
+    }
   }
 }

@@ -35,10 +35,10 @@ final appRouter = GoRouter(
       ),
     ),
     GoRoute(
-      path: '/note/:rowId',
+      path: '/note/:uuid',
       name: 'note',
       builder: (context, state) => NoteEditScreen(
-        rowId: int.parse(state.pathParameters['rowId']!),
+        uuid: state.pathParameters['uuid']!,
       ),
     ),
     GoRoute(
