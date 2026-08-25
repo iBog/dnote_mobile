@@ -213,33 +213,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _addBook() async {
     final notes = context.read<NotesProvider>();
-    final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New book'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'Book name',
-            helperText: 'No spaces allowed',
-          ),
-          onSubmitted: (value) => Navigator.pop(ctx, value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Create'),
-          ),
-        ],
+      builder: (ctx) => const _TextPromptDialog(
+        title: 'New book',
+        hintText: 'Book name',
+        helperText: 'No spaces allowed',
+        confirmLabel: 'Create',
       ),
     );
-    controller.dispose();
     if (name == null || name.isEmpty) return;
     final error = validateBookName(name);
     if (error != null) {
@@ -287,29 +269,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _renameBook(Book book) async {
     final notes = context.read<NotesProvider>();
-    final controller = TextEditingController(text: book.label);
     final newName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Rename book'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Book name'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
+      builder: (ctx) => _TextPromptDialog(
+        title: 'Rename book',
+        hintText: 'Book name',
+        initialValue: book.label,
+        confirmLabel: 'Save',
       ),
     );
-    controller.dispose();
     if (newName == null || newName.isEmpty || newName == book.label) return;
     await notes.renameBook(book.uuid, newName);
   }
@@ -342,6 +310,70 @@ class _HomeScreenState extends State<HomeScreen> {
     if (confirmed == true) {
       await notes.deleteBook(book.label);
     }
+  }
+}
+
+/// Single-field prompt dialog used for creating and renaming books.
+///
+/// The controller belongs to the dialog's own state rather than the caller:
+/// disposing it right after `showDialog` returns races with the route's exit
+/// animation, which rebuilds the field one last time and then trips on a
+/// disposed controller.
+class _TextPromptDialog extends StatefulWidget {
+  final String title;
+  final String hintText;
+  final String confirmLabel;
+  final String? helperText;
+  final String? initialValue;
+
+  const _TextPromptDialog({
+    required this.title,
+    required this.hintText,
+    required this.confirmLabel,
+    this.helperText,
+    this.initialValue,
+  });
+
+  @override
+  State<_TextPromptDialog> createState() => _TextPromptDialogState();
+}
+
+class _TextPromptDialogState extends State<_TextPromptDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.pop(context, _controller.text.trim());
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: widget.hintText,
+          helperText: widget.helperText,
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
   }
 }
 

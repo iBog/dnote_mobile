@@ -5,6 +5,7 @@ import 'api/dio_api.dart';
 import 'database/database_helper.dart';
 import 'providers/notes_provider.dart';
 import 'providers/session_provider.dart';
+import 'providers/theme_provider.dart';
 import 'router/app_router.dart';
 import 'services/auth_service.dart';
 import 'services/sync_service.dart';
@@ -27,20 +28,27 @@ Future<void> main() async {
     sessionProvider: sessionProvider,
   );
 
+  // Loaded before the first frame so the app never flashes the wrong theme.
+  final themeProvider = ThemeProvider(db: db);
+  await themeProvider.initialize();
+
   runApp(DnoteApp(
     sessionProvider: sessionProvider,
     notesProvider: notesProvider,
+    themeProvider: themeProvider,
   ));
 }
 
 class DnoteApp extends StatelessWidget {
   final SessionProvider sessionProvider;
   final NotesProvider notesProvider;
+  final ThemeProvider themeProvider;
 
   const DnoteApp({
     super.key,
     required this.sessionProvider,
     required this.notesProvider,
+    required this.themeProvider,
   });
 
   @override
@@ -49,14 +57,17 @@ class DnoteApp extends StatelessWidget {
       providers: [
         ChangeNotifierProvider.value(value: sessionProvider),
         ChangeNotifierProvider.value(value: notesProvider),
+        ChangeNotifierProvider.value(value: themeProvider),
       ],
-      child: MaterialApp.router(
-        title: 'Dnote',
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        themeMode: ThemeMode.system,
-        routerConfig: appRouter,
-        debugShowCheckedModeBanner: false,
+      child: Consumer<ThemeProvider>(
+        builder: (context, theme, _) => MaterialApp.router(
+          title: 'Dnote',
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          themeMode: theme.mode,
+          routerConfig: appRouter,
+          debugShowCheckedModeBanner: false,
+        ),
       ),
     );
   }

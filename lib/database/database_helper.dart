@@ -20,6 +20,7 @@ class SystemKeys {
   static const email = 'email';
   static const apiEndpoint = 'api_endpoint';
   static const signInPromptDismissed = 'sign_in_prompt_dismissed';
+  static const themeMode = 'theme_mode';
 }
 
 /// Opens and queries the local SQLite database.

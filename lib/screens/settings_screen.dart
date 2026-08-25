@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/dio_api.dart';
 import '../providers/notes_provider.dart';
 import '../providers/session_provider.dart';
+import '../providers/theme_provider.dart';
 import '../services/sync_service.dart';
 
 /// App settings: server endpoint, account, sync controls and about.
@@ -148,6 +149,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final session = context.watch<SessionProvider>();
     final notes = context.watch<NotesProvider>();
+    final theme = context.watch<ThemeProvider>();
     final scheme = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -245,6 +247,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onPressed: () => _sync(full: true),
                     child: const Text('Full sync'),
                   ),
+          ),
+          const Divider(),
+
+          _SectionHeader('Appearance'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: SegmentedButton<ThemeMode>(
+              // Labels only: with leading icons the three segments overflow
+              // on narrow phones.
+              segments: const [
+                ButtonSegment(value: ThemeMode.system, label: Text('System')),
+                ButtonSegment(value: ThemeMode.light, label: Text('Light')),
+                ButtonSegment(value: ThemeMode.dark, label: Text('Dark')),
+              ],
+              selected: {theme.mode},
+              showSelectedIcon: false,
+              onSelectionChanged: (selection) =>
+                  context.read<ThemeProvider>().setMode(selection.first),
+            ),
           ),
           const Divider(),
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../models/book.dart';
 import '../models/note.dart';
 import '../providers/notes_provider.dart';
 import '../widgets/add_note_sheet.dart';
@@ -29,16 +30,29 @@ class _BookScreenState extends State<BookScreen> {
     final notes = context.watch<NotesProvider>();
     final book = notes.currentBook;
     final scheme = Theme.of(context).colorScheme;
+    // `currentBook` and `notes` are provider-wide, so they can still describe
+    // the previously opened book on the first frame. Only trust them once
+    // they refer to this screen's book.
+    final isCurrent = book != null && book.uuid == widget.uuid;
+    final isEmptyBook = isCurrent && notes.notes.isEmpty;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(book?.label ?? 'Book'),
         actions: [
-          IconButton(
-            tooltip: 'Search in this book',
-            icon: const Icon(Icons.search),
-            onPressed: () => context.push('/search', extra: book?.label),
-          ),
+          // Nothing to search through in an empty book.
+          if (isCurrent && !isEmptyBook)
+            IconButton(
+              tooltip: 'Search in this book',
+              icon: const Icon(Icons.search),
+              onPressed: () => context.push('/search', extra: book.label),
+            ),
+          if (isEmptyBook)
+            IconButton(
+              tooltip: 'Delete book',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => _deleteBook(book),
+            ),
         ],
       ),
       body: RefreshIndicator(
@@ -104,6 +118,39 @@ class _BookScreenState extends State<BookScreen> {
         onSubmit: (book, body) => notes.addNote(book, body),
       ),
     );
+  }
+
+  /// Deletes the open book. Only offered while it holds no notes, so this
+  /// cannot take content down with it.
+  Future<void> _deleteBook(Book book) async {
+    final notes = context.read<NotesProvider>();
+    final router = GoRouter.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "${book.label}"?'),
+        content: const Text(
+          'The book is empty. It is removed locally and on the server on '
+          'the next sync.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await notes.deleteBook(book.label);
+    router.pop();
   }
 
   Future<void> _showNoteMenu(Note note) async {
