@@ -37,7 +37,7 @@ class DioApi {
   late final Dio _dio = _buildDio();
 
   /// The Dnote server mounts its API under `/api`; the user enters the server
-  /// root (e.g. `http://192.168.2.81:3001`) and the client appends `/api`.
+  /// root (e.g. `http://localhost:3001`) and the client appends `/api`.
   String _apiBaseUrl() {
     var u = baseUrl.trim();
     while (u.endsWith('/')) {
@@ -48,35 +48,41 @@ class DioApi {
   }
 
   Dio _buildDio() {
-    final dio = Dio(BaseOptions(
-      baseUrl: _apiBaseUrl(),
-      connectTimeout: const Duration(seconds: 20),
-      receiveTimeout: const Duration(seconds: 30),
-      headers: {'CLI-Version': cliVersion},
-    ));
-    dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) {
-        final key = _sessionKey;
-        if (key != null && key.isNotEmpty) {
-          options.headers['Authorization'] = 'Bearer $key';
-        }
-        logger.i('HTTP ${options.method} ${options.uri}');
-        handler.next(options);
-      },
-      onResponse: (response, handler) {
-        logger.d(
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: _apiBaseUrl(),
+        connectTimeout: const Duration(seconds: 20),
+        receiveTimeout: const Duration(seconds: 30),
+        headers: {'CLI-Version': cliVersion},
+      ),
+    );
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          final key = _sessionKey;
+          if (key != null && key.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $key';
+          }
+          logger.i('HTTP ${options.method} ${options.uri}');
+          handler.next(options);
+        },
+        onResponse: (response, handler) {
+          logger.d(
             'HTTP ${response.statusCode} ${response.requestOptions.method} '
-            '${response.requestOptions.uri}');
-        handler.next(response);
-      },
-      onError: (error, handler) {
-        logger.e(
+            '${response.requestOptions.uri}',
+          );
+          handler.next(response);
+        },
+        onError: (error, handler) {
+          logger.e(
             'HTTP ${error.requestOptions.method} ${error.requestOptions.uri} '
             '-> ${error.type.name} '
-            '(${error.response?.statusCode ?? 'no status'})');
-        handler.next(error);
-      },
-    ));
+            '(${error.response?.statusCode ?? 'no status'})',
+          );
+          handler.next(error);
+        },
+      ),
+    );
     return dio;
   }
 
@@ -120,8 +126,10 @@ class DioApi {
   Future<SigninResponse> signin(String email, String password) async {
     logger.i('signin: $email');
     try {
-      final res = await _dio.post('/v3/signin',
-          data: {'email': email, 'password': password});
+      final res = await _dio.post(
+        '/v3/signin',
+        data: {'email': email, 'password': password},
+      );
       logger.i('signin: success for $email');
       return SigninResponse.fromJson(res.data as Map<String, dynamic>);
     } on DioException catch (e) {
@@ -143,8 +151,10 @@ class DioApi {
   }
 
   Future<int> getPresignin(String email) async {
-    final res = await _dio.get('/v3/presignin',
-        queryParameters: {'email': email});
+    final res = await _dio.get(
+      '/v3/presignin',
+      queryParameters: {'email': email},
+    );
     final data = res.data as Map<String, dynamic>;
     return (data['iteration'] as num?)?.toInt() ?? 0;
   }
@@ -159,8 +169,10 @@ class DioApi {
   }
 
   Future<SyncFragment> getSyncFragment(int afterUsn) async {
-    final res = await _dio.get('/v3/sync/fragment',
-        queryParameters: {'after_usn': afterUsn});
+    final res = await _dio.get(
+      '/v3/sync/fragment',
+      queryParameters: {'after_usn': afterUsn},
+    );
     return SyncFragment.fromJson(res.data as Map<String, dynamic>);
   }
 
@@ -169,15 +181,13 @@ class DioApi {
   // ---------------------------------------------------------------------
 
   Future<Map<String, dynamic>> createBook(String label) async {
-    final res = await _dio
-        .post('/v3/books', data: {'name': label});
+    final res = await _dio.post('/v3/books', data: {'name': label});
     final data = res.data as Map<String, dynamic>;
     return (data['book'] as Map<String, dynamic>?) ?? const {};
   }
 
   Future<Map<String, dynamic>> updateBook(String uuid, String label) async {
-    final res = await _dio
-        .patch('/v3/books/$uuid', data: {'name': label});
+    final res = await _dio.patch('/v3/books/$uuid', data: {'name': label});
     final data = res.data as Map<String, dynamic>;
     return (data['book'] as Map<String, dynamic>?) ?? const {};
   }
@@ -198,16 +208,23 @@ class DioApi {
   // ---------------------------------------------------------------------
 
   Future<Map<String, dynamic>> createNote(String bookUuid, String body) async {
-    final res = await _dio
-        .post('/v3/notes', data: {'book_uuid': bookUuid, 'content': body});
+    final res = await _dio.post(
+      '/v3/notes',
+      data: {'book_uuid': bookUuid, 'content': body},
+    );
     final data = res.data as Map<String, dynamic>;
     return (data['result'] as Map<String, dynamic>?) ?? const {};
   }
 
   Future<Map<String, dynamic>> updateNote(
-      String uuid, String bookUuid, String body) async {
-    final res = await _dio.patch('/v3/notes/$uuid',
-        data: {'book_uuid': bookUuid, 'content': body});
+    String uuid,
+    String bookUuid,
+    String body,
+  ) async {
+    final res = await _dio.patch(
+      '/v3/notes/$uuid',
+      data: {'book_uuid': bookUuid, 'content': body},
+    );
     final data = res.data as Map<String, dynamic>;
     return (data['result'] as Map<String, dynamic>?) ?? const {};
   }

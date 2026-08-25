@@ -1,8 +1,7 @@
 name: dnote_mobile
 description: "Dnote - local-first notes app for mobile and desktop, compatible with the Dnote server and client."
 publish_to: 'none'
-
-version: 0.7.21+1
+version: 0.8.31
 
 environment:
   sdk: ^3.13.0
@@ -11,13 +10,13 @@ dependencies:
   flutter:
     sdk: flutter
 
-  cupertino_icons: ^1.0.8
+  cupertino_icons: ^1.0.9
   sqflite: ^2.4.3
   sqflite_common_ffi: ^2.4.2+1
   sqlite3_flutter_libs: ^0.6.0+eol
   dio: ^5.11.0
   provider: ^6.1.5+1
-  go_router: ^17.5.0
+  go_router: ^18.0.0
   uuid: ^4.6.0
   diff_match_patch: ^0.4.1
   path_provider: ^2.1.6
@@ -26,12 +25,12 @@ dependencies:
   package_info_plus: ^10.2.1
   url_launcher: ^6.3.2
   flutter_markdown_plus: ^1.0.12
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
   flutter_lints: ^6.0.0
-  flutter_launcher_icons: ^0.14.3
+  flutter_launcher_icons: ^0.14.4
 
 # App icon generation (after placing assets/images/cube_logo.png):
 #   dart run flutter_launcher_icons
@@ -40,7 +39,7 @@ flutter_launcher_icons:
   ios: true
   remove_alpha_ios: true
   image_path: "assets/images/cube_logo.png"
-  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_background: "#FDFDFD"
   adaptive_icon_foreground: "assets/images/cube_logo_foreground.png"
   windows:
     generate: true
@@ -53,7 +52,6 @@ flutter_launcher_icons:
     generate: true
     image_path: "assets/images/cube_logo.png"
     icon_size: 256
-  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true

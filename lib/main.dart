@@ -17,7 +17,8 @@ Future<void> main() async {
   await db.init();
 
   final authService = AuthService(db: db, api: DioApi.instance);
-  final sessionProvider = SessionProvider(authService: authService);
+  final sessionProvider =
+      SessionProvider(authService: authService, db: db);
   final syncService = SyncService(db: db, api: DioApi.instance);
   final notesProvider = NotesProvider(
     db: db,

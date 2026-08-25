@@ -63,13 +63,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           body: Column(
             children: [
-              if (!session.isAuthenticated)
+              if (!session.isAuthenticated && !session.signInPromptDismissed)
                 Material(
                   color: scheme.secondaryContainer,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
+                    padding: const EdgeInsets.only(
+                      left: 16,
+                      right: 4,
+                      top: 8,
+                      bottom: 8,
                     ),
                     child: Row(
                       children: [
@@ -85,6 +87,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         TextButton(
                           onPressed: () => context.push('/login'),
                           child: const Text('Sign in'),
+                        ),
+                        IconButton(
+                          tooltip: 'Dismiss',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.close, size: 20),
+                          color: scheme.onSecondaryContainer,
+                          onPressed: () =>
+                              context.read<SessionProvider>()
+                                  .dismissSignInPrompt(),
                         ),
                       ],
                     ),

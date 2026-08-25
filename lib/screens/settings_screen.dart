@@ -25,9 +25,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _endpointController =
-        TextEditingController(text: context.read<SessionProvider>().apiEndpoint ??
-            DioApi.instance.baseUrl);
+    _endpointController = TextEditingController(
+      text:
+          context.read<SessionProvider>().apiEndpoint ??
+          DioApi.instance.baseUrl,
+    );
     PackageInfo.fromPlatform().then((info) {
       if (mounted) {
         setState(() => _version = '${info.version} (${info.buildNumber})');
@@ -105,7 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _openSite() async {
-    final uri = Uri.parse('https://www.getdnote.com/');
+    final uri = Uri.parse('http://localhost:3001/');
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -122,8 +124,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Sign out?'),
         content: const Text(
-            'Your notes stay on this device. Signing out only disables '
-            'syncing.'),
+          'Your notes stay on this device. Signing out only disables '
+          'syncing.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -162,7 +165,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   controller: _endpointController,
                   decoration: const InputDecoration(
                     labelText: 'API endpoint',
-                    helperText: 'Dnote server URL, e.g. http://192.168.2.81:3001',
+                    helperText: 'Dnote server URL, e.g. http://127.0.0.1:3001',
                     helperMaxLines: 2,
                   ),
                 ),
@@ -187,7 +190,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionHeader('Account'),
           ListTile(
             leading: Icon(
-              session.isAuthenticated ? Icons.check_circle : Icons.person_outline,
+              session.isAuthenticated
+                  ? Icons.check_circle
+                  : Icons.person_outline,
               color: session.isAuthenticated ? Colors.green : null,
             ),
             title: Text(
@@ -216,9 +221,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               color: notes.syncing ? scheme.primary : null,
             ),
             title: const Text('Sync now'),
-            subtitle: Text(
-              notes.lastSyncMessage ?? 'No sync has run yet',
-            ),
+            subtitle: Text(notes.lastSyncMessage ?? 'No sync has run yet'),
             trailing: notes.syncing
                 ? const SizedBox(
                     width: 20,
@@ -234,7 +237,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             leading: const Icon(Icons.autorenew),
             title: const Text('Full sync'),
             subtitle: const Text(
-                'Download the entire server state and reconcile local data'),
+              'Download the entire server state and reconcile local data',
+            ),
             trailing: notes.syncing
                 ? null
                 : FilledButton.tonal(
@@ -248,11 +252,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ListTile(
             leading: const Icon(Icons.menu_book_outlined),
             title: const Text('Dnote'),
-            subtitle: Text([
-              if (_version.isNotEmpty) 'Version $_version',
-              'Local-first notes app compatible with the Dnote client and '
-                  'server.\nhttps://www.getdnote.com',
-            ].join('\n')),
+            subtitle: Text(
+              [
+                if (_version.isNotEmpty) 'Version $_version',
+                'Local-first notes app compatible with the Dnote client and server.',
+              ].join('\n'),
+            ),
             trailing: const Icon(Icons.open_in_new),
             onTap: _openSite,
           ),
@@ -273,9 +278,9 @@ class _SectionHeader extends StatelessWidget {
       child: Text(
         title.toUpperCase(),
         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              letterSpacing: 1.2,
-              color: Theme.of(context).colorScheme.primary,
-            ),
+          letterSpacing: 1.2,
+          color: Theme.of(context).colorScheme.primary,
+        ),
       ),
     );
   }

@@ -19,6 +19,7 @@ class SystemKeys {
   static const sessionTokenExpiry = 'session_token_expiry';
   static const email = 'email';
   static const apiEndpoint = 'api_endpoint';
+  static const signInPromptDismissed = 'sign_in_prompt_dismissed';
 }
 
 /// Opens and queries the local SQLite database.

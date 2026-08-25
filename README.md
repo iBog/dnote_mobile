@@ -60,7 +60,7 @@ back them up; losing them means you can't update an already-published app.
 Then build:
 
 ```bash
-flutter build apk --release
+flutter build apk --release --build-number=831 --target-platform android-arm,android-arm64
 ```
 
 The APK is written to `build/app/outputs/flutter-apk/app-release.apk`.
