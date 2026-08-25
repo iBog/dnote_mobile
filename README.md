@@ -6,6 +6,23 @@ Local-first notes app for mobile and desktop, compatible with the
 Dnote Mobile keeps notes in a local SQLite database and optionally syncs them
 with a Dnote server (self-hosted or `api.getdnote.com`) using the v3 API.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/2_book_notes.png" alt="Books list" width="200"></td>
+    <td align="center"><img src="docs/1_main_page.png" alt="Notes in a book" width="200"></td>
+    <td align="center"><img src="docs/3_note_edit.png" alt="Note editor" width="200"></td>
+    <td align="center"><img src="docs/4_note_md_preview.png" alt="Markdown preview" width="200"></td>
+  </tr>
+  <tr>
+    <td align="center">Books</td>
+    <td align="center">Notes in a book</td>
+    <td align="center">Note Editor</td>
+    <td align="center">Note in MD preview</td>
+  </tr>
+</table>
+
 ## Features
 
 - Create, edit, move and delete notes and books
